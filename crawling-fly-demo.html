@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crawling fly demo</title>
+<style>
+  body { margin: 0; padding: 32px 16px; min-height: 100vh; box-sizing: border-box;
+         background: #f4f1ea; color: #222; font: 16px/1.5 system-ui, sans-serif; text-align: center; }
+  .ad { margin: 40px auto; max-width: 320px; padding: 48px 12px; border: 2px dashed #888; background: #e4e0d6; }
+</style>
+</head>
+<body>
+  <h1>Your Name</h1>
+  <p>Portfolio demo. Move your cursor near the fly to shoo it. Press Esc to remove it.</p>
+  <div class="ad" data-no-fly>Placeholder ad space. The fly stays off it.</div>
+<script>
+/* Crawling pixel fly. Load this file with a script tag just before the end of your page body. */
+(() => {
+  // Settings
+  const SIZE = 56;   // on-screen size in pixels (28, 56 or 84 stay crisp)
+  const SPEED = 1;   // 1 = normal, 2 = twice as fast
+  const AVOID = '.adsbygoogle, .google-auto-placed, [data-no-fly]'; // fly stays off these
+  const SPRITE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHAAAAAcCAYAAAC51jtqAAADoElEQVR4Xu2av2sUQRTHxyQagj+IPxCNgoKHSPRALIzE2uvs1Eqxs7BKIRH8AwTFIpVFrERLOztT2QQiEgPRaKFyET2IiCRN1FicfMe8dTKZ2X1vdnY5dT9w3NzM7n3fj3kzt5MoVVFR0WEc2H28bZqEz3afZFzK36CXFo8sCvfPZ5yrP48jWXSyXgy/Y/jXlRXEMigqGJ1Ckf71SJ2MYYyESi8dZwXOf57ZYAeuOXyu3Vx4oZ7Waqq+v6FfaKMPY7ZM3sBL9SS4bJPo4X7ESKJpI9FLQ7SEzp8+v+67XH1SXBMGcPViBFSiJ6VI/0QJrOg8UpcBWmpoBmHZdDH78Ym+hsZCKsLUwvfgM0fPvo+LbSNHL1SL/NFVvhonjp7rPhvWOs7Zz+xlInSP4GiZxNDxLXE2oVomsf1jJZBmwtmTI7o9eOSYfp9781K/P342pt9jOGhWcZpebC3olqXHiSfXP9YeiFlDzk33t5IgU5vG6IQh66QhC46edCbbVWDaaibP518ePZuY/omeA+Hc9auX1K27D7RN1D6xOOCsQO5e6AtOlp59H2fWumyi78nSC6VI/5wJdAVmur/VRsKef1hI/ECbkugKHu0taYH1JTlEL2vC+MZhH0cv1oQBHD1X5dqxXJdAl5PDF2+2r1w+452Aq2PtyYc31ommJdEX0FC9EC0Qqhc6YUL1XP5l7oEktn3zHjX5vqkO7fxz6II2+jCGJOJaV5Y5SxsRQ09iQ1F6PmLrrUlg1oza1NOnk0Wgjb4QsrRAiB73kcCFVC9Nqyz/UisQs+X2nZEpODvVbKn63m3qx89vie9oow9jANf6qtDGVZXm0sLR81U9t+L/Bf+SBLpOJsygd3d1q96NfWrs3iP9qxMvtNGHMfB29tVQSDWa1OpH9YTh6NG1eSCbOXqE+WNGWvGx/UsSaM/afY0LuqIkwYFxaXthGlkbu4+8etJJgJggNiacii/KP+cSav9cfr3wXS+VeP7bMbeomq05/UIbfRjDNXmhYEr0pAlwIdFzVSGXIvxjPcj3btn6ZXllaRcMPTgwuMber6qllleW9DUY+G3kRK6lVKKXBwpoWXpETD3vH3TNwDROHX43fn8iOXExwV6IMVwTGky74kP08hx1hehxlk1ftYbo+fxjVeDotbEhPKR/Wv1vNTr7NA+xR5VKfrHmpdKbiRNPbLyuxwLfYbV5fUhF5NGTQLaVpUeUrZeLkASWRSfbVvGf8QviUi4OZH1lTQAAAABJRU5ErkJggg==';
+
+  // Visitors who ask their device for less motion don't get the fly
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  function start() {
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const half = SIZE / 2;
+    const reach = SIZE * 0.75; // clearance kept around ads, even when rotated
+
+    const fly = document.createElement('div');
+    fly.id = 'crawling-fly';
+    fly.setAttribute('aria-hidden', 'true');
+    Object.assign(fly.style, {
+      position: 'fixed', left: '0', top: '0',
+      width: SIZE + 'px', height: SIZE + 'px',
+      background: `url(${SPRITE}) 0 0 / ${SIZE * 4}px ${SIZE}px no-repeat`,
+      imageRendering: 'pixelated',
+      pointerEvents: 'none', // clicks pass straight through
+      zIndex: '2147483647',
+    });
+    document.body.appendChild(fly);
+
+    let x = rand(half, innerWidth - half), y = rand(half, innerHeight - half);
+    let heading = rand(0, Math.PI * 2), speed = 0, turn = 0;
+    let timer = 0.5, walked = 0, last = performance.now(), frameId;
+
+    function go(newSpeed, seconds) {
+      speed = newSpeed * SPEED;
+      timer = seconds;
+      turn = rand(-1.5, 1.5);
+    }
+
+    function nextMove() {
+      if (speed > 0 && Math.random() < 0.8) return go(0, rand(0.3, 2.2)); // stop
+      heading += rand(-1.8, 1.8);
+      if (Math.random() < 0.2) go(rand(220, 340), rand(0.15, 0.4));       // dash
+      else go(rand(40, 120), rand(0.4, 1.6));                             // crawl
+    }
+
+    const adRects = () => [...document.querySelectorAll(AVOID)]
+      .map(el => el.getBoundingClientRect())
+      .filter(r => r.width > 0 && r.height > 0);
+
+    const onAd = (px, py, rects) => rects.some(r =>
+      px + reach > r.left && px - reach < r.right &&
+      py + reach > r.top && py - reach < r.bottom);
+
+    // Scuttle away from the mouse or a finger
+    function shoo(e) {
+      if (Math.hypot(x - e.clientX, y - e.clientY) > 90) return;
+      heading = Math.atan2(y - e.clientY, x - e.clientX) + rand(-0.4, 0.4);
+      go(380, 0.35);
+    }
+
+    function tick(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      timer -= dt;
+      if (timer <= 0) nextMove();
+
+      if (speed > 0) heading += turn * dt;
+      else if (Math.random() < dt * 1.2) heading += rand(-0.5, 0.5); // twitch
+
+      const rects = adRects();
+      let nx = x + Math.cos(heading) * speed * dt;
+      let ny = y + Math.sin(heading) * speed * dt;
+
+      // Turn back at the screen edges
+      if (nx < half || nx > innerWidth - half || ny < half || ny > innerHeight - half) {
+        heading = Math.atan2(innerHeight / 2 - ny, innerWidth / 2 - nx) + rand(-0.8, 0.8);
+        nx = Math.max(half, Math.min(innerWidth - half, nx));
+        ny = Math.max(half, Math.min(innerHeight - half, ny));
+      }
+
+      if (onAd(nx, ny, rects)) {
+        heading += Math.PI + rand(-0.8, 0.8); // turn back at the edge of an ad
+      } else {
+        walked += Math.hypot(nx - x, ny - y);
+        x = nx;
+        y = ny;
+      }
+
+      // If scrolling put an ad under the fly, move it somewhere clear
+      for (let i = 0; i < 20 && onAd(x, y, rects); i++) {
+        x = rand(half, innerWidth - half);
+        y = rand(half, innerHeight - half);
+      }
+      fly.style.visibility = onAd(x, y, rects) ? 'hidden' : 'visible';
+
+      const frame = speed > 0 ? Math.floor(walked / 6) % 4 : 1;
+      fly.style.backgroundPosition = `${-frame * SIZE}px 0`;
+      fly.style.transform =
+        `translate(${x - half}px, ${y - half}px) rotate(${heading + Math.PI / 2}rad)`;
+      frameId = requestAnimationFrame(tick);
+    }
+
+    // Esc gets rid of the fly
+    function onKey(e) {
+      if (e.key !== 'Escape') return;
+      cancelAnimationFrame(frameId);
+      fly.remove();
+      removeEventListener('pointermove', shoo);
+      removeEventListener('pointerdown', shoo);
+      removeEventListener('keydown', onKey);
+    }
+
+    addEventListener('pointermove', shoo, { passive: true });
+    addEventListener('pointerdown', shoo, { passive: true });
+    addEventListener('keydown', onKey);
+    frameId = requestAnimationFrame(tick);
+  }
+
+  if (document.body) start();
+  else addEventListener('DOMContentLoaded', start);
+})();
+</script>
+</body>
+</html>
